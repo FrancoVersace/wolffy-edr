@@ -6,3 +6,6 @@ data/
 *.log
 .idea/
 .vscode/
+*.pdf
+.env
+.env.*

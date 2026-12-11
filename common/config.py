@@ -27,7 +27,7 @@ AGENT_DEFAULTS = {
     },
     "buffer": {"max_events": 50000},
     "telemetry": {
-        "forward": ["process_start", "network_connect", "file_event", "listening_port"],
+        "forward": ["process_start", "network_connect", "file_event", "listening_port", "web_request"],
         "max_per_minute": 300,
     },
     "allowlist": {
@@ -35,6 +35,7 @@ AGENT_DEFAULTS = {
         "process_names": [],
         "paths": [],
         "command_patterns": [],
+        "client_ips": [],
     },
     "monitors": {
         "processes": {"enabled": True, "scan_interval": 0.5, "capture_cmdline": True},
@@ -48,6 +49,14 @@ AGENT_DEFAULTS = {
         "network": {"enabled": True, "scan_interval": 3, "include_loopback": False},
         "system": {"enabled": True, "scan_interval": 30},
         "listening_ports": {"enabled": True, "scan_interval": 10},
+        "web_logs": {
+            "enabled": True,
+            "paths": "auto",
+            "extra_paths": [],
+            "scan_interval": 1,
+            "rediscover_interval": 10,
+            "forward_all": False,
+        },
     },
 }
 

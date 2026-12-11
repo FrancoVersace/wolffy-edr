@@ -35,11 +35,13 @@ class ApiTests(unittest.TestCase):
         cfg = load_server_config()
         cfg["server"]["secret_key"] = SECRET
         cfg["server"]["dashboard_token"] = ""
+        cfg["notifications"]["ntfy_topic"] = ""  # las pruebas no deben publicar en ntfy.sh
         self.app = create_app(cfg, Path(self.tmp.name) / "t.db")
         self.client = TestClient(self.app)
 
     def tearDown(self):
         self.client.close()
+        self.app.state.db.close()
         self.tmp.cleanup()
 
     def post(self, path, payload, **kw):
@@ -105,11 +107,28 @@ class ApiTests(unittest.TestCase):
         cfg = load_server_config()
         cfg["server"]["secret_key"] = SECRET
         cfg["server"]["dashboard_token"] = "tok"
-        client = TestClient(create_app(cfg, Path(self.tmp.name) / "t2.db"))
+        cfg["notifications"]["ntfy_topic"] = ""
+        app = create_app(cfg, Path(self.tmp.name) / "t2.db")
+        client = TestClient(app)
         self.assertEqual(client.get("/api/v1/stats").status_code, 401)
         self.assertEqual(client.get("/api/v1/stats", headers={"Authorization": "Bearer tok"}).status_code, 200)
         self.assertEqual(client.get("/health").status_code, 200)
         client.close()
+        app.state.db.close()
+
+    def test_attackers_groups_web_alerts_by_ip(self):
+        def web_alert(ip, rule, severity, path="/p"):
+            event = alert_event(severity=severity)
+            event["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+            event["alert"].update({"rule_id": rule, "event": {"type": "web_request", "client_ip": ip, "path": path}})
+            return event
+        events = [web_alert("198.51.100.9", "WLF-5002", "high"), web_alert("198.51.100.9", "WLF-5005", "critical"),
+                  web_alert("203.0.113.1", "WLF-5011", "medium", "/buscar"), alert_event()]
+        self.assertEqual(self.post("/api/v1/events", batch(events)).status_code, 200)
+        data = self.client.get("/api/v1/alerts/attackers").json()
+        self.assertEqual([g["client_ip"] for g in data], ["198.51.100.9", "203.0.113.1"])
+        self.assertEqual((data[0]["alerts"], data[0]["worst"]), (2, "critical"))
+        self.assertEqual(data[1]["paths"], ["/buscar"])
 
     def test_rules_endpoint(self):
         data = self.client.get("/api/v1/rules").json()

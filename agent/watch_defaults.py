@@ -15,6 +15,13 @@ ETC_FILES = frozenset({
     "crontab", "environment", "profile", "bash.bashrc", "rc.local",
 })
 USER_DATA_DIRS = ("Downloads", "Documents", "Desktop", "Pictures")
+# Raices web: un .php/.aspx/.jsp nuevo aqui suele ser una web shell subida por el atacante.
+WEB_ROOTS = {
+    "linux": ("/var/www", "/srv/www", "/usr/share/nginx/html", "/opt/lampp/htdocs"),
+    "darwin": ("/Library/WebServer/Documents", "/usr/local/var/www", "/opt/homebrew/var/www",
+               "/Applications/XAMPP/htdocs", "/Applications/MAMP/htdocs"),
+    "win32": ("C:/inetpub/wwwroot", "C:/xampp/htdocs", "C:/wamp64/www", "C:/laragon/www"),
+}
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,9 @@ def default_watch_specs():
     elif sys.platform == "darwin":
         specs.append(WatchSpec("/Library/LaunchAgents", False, True))
         specs.append(WatchSpec("/Library/LaunchDaemons", False, True))
+    platform_key = "linux" if sys.platform.startswith("linux") else sys.platform
+    for root in WEB_ROOTS.get(platform_key, ()):
+        specs.append(WatchSpec(root, True, False))
     for home in user_homes():
         specs.extend(_home_specs(home))
     if os.name == "nt":

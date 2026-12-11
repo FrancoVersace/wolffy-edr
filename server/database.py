@@ -101,6 +101,10 @@ class Database:
         Base.metadata.create_all(self.engine)
         self._factory = sessionmaker(self.engine, expire_on_commit=False)
 
+    def close(self):
+        """Cierra las conexiones del pool; en Windows el archivo queda bloqueado hasta hacerlo."""
+        self.engine.dispose()
+
     def session(self):
         return self._factory()
 

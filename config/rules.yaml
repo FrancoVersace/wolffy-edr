@@ -7,7 +7,7 @@ rules:
     mitre: T1588.002
     cooldown: 120
     match:
-      - {field: name, op: in, value: [nmap, masscan, sqlmap, hydra, medusa, msfconsole, msfvenom, mimikatz, lazagne, responder, crackmapexec, netexec, john, hashcat, ettercap, bettercap, nikto, gobuster, ffuf, wpscan, evil-winrm, unshadow]}
+      - {field: name, op: in, value: [nmap, masscan, hydra, medusa, msfconsole, msfvenom, mimikatz, lazagne, responder, crackmapexec, netexec, john, hashcat, ettercap, bettercap, nikto, gobuster, ffuf, wpscan, evil-winrm, unshadow]}
     message: "Herramienta ofensiva '{name}' ejecutada por {username} (PID {pid}, padre {parent_name}): {cmdline}"
 
   - id: WLF-1002
@@ -209,21 +209,6 @@ rules:
     dedupe_by: [process_path, remote_ip]
     message: "{process_path} (PID {pid}) conecto a {remote_ip}:{remote_port}"
 
-  - id: WLF-1014
-    name: Payload de inyeccion SQL en peticion web
-    description: Herramienta HTTP de linea de comandos con un patron de inyeccion SQL en sus argumentos.
-    severity: medium
-    event_type: process_start
-    mitre: T1190
-    cooldown: 60
-    match:
-      all:
-        - {field: name, op: in, value: [curl, wget, http, https, httpie]}
-        - field: cmdline
-          op: regex
-          value: '(?i)(union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20)+)?select|(\s|\+|%20)or(\s|\+|%20)+[''"]?1[''"]?(\s|\+|%20)*=(\s|\+|%20)*[''"]?1|sleep\(\s*\d+\s*\)|information_schema)'
-    message: "Patron de inyeccion SQL en {name}: {cmdline}"
-
   - id: WLF-1015
     name: Descarga canalizada directamente a una shell
     description: curl o wget con salida enviada a sh o bash. Los instaladores conocidos estan excluidos.
@@ -325,34 +310,6 @@ rules:
         - {field: name, op: eq, value: certutil}
         - {field: cmdline, op: regex, value: '(?i)-(urlcache|verifyctl)'}
     message: "certutil descargando contenido: {cmdline}"
-
-  - id: WLF-1019
-    name: Ejecucion de sqlmap
-    description: sqlmap es una herramienta automatizada de inyeccion SQL.
-    severity: high
-    event_type: process_start
-    mitre: T1190
-    cooldown: 60
-    match:
-      any:
-        - {field: name, op: eq, value: sqlmap}
-        - {field: cmdline, op: contains, value: sqlmap}
-    message: "sqlmap ejecutado por {username} (PID {pid}): {cmdline}"
-
-  - id: WLF-1020
-    name: Script con patrones de inyeccion SQL
-    description: Proceso de scripting con patrones de inyeccion SQL en sus argumentos.
-    severity: medium
-    event_type: process_start
-    mitre: T1190
-    cooldown: 30
-    match:
-      all:
-        - {field: name, op: in, value: [python, python3, ruby, perl, node, php, java]}
-        - field: cmdline
-          op: regex
-          value: '(?i)(union\s+(all\s+)?select|information_schema|1\s*=\s*1|or\s+1\s*=\s*1|sleep\(\d+\)|benchmark\(|load_file\(|into\s+outfile|into\s+dumpfile)'
-    message: "Patron de SQL injection en script {name}: {cmdline}"
 
   - id: WLF-1021
     name: Uso sospechoso de sudo
@@ -526,7 +483,7 @@ rules:
         - {field: name, op: in, value: [powershell, pwsh]}
         - field: cmdline
           op: regex
-          value: '(?i)(amsiInitFailed|AmsiUtils|amsi\.dll|Disable-Amsi|bypass|iex\s*\(|Invoke-Expression)'
+          value: '(?i)(amsiInitFailed|AmsiUtils|amsiContext|amsi\.dll|AmsiScanBuffer|Disable-Amsi|amsi\W*(bypass|patch))'
     message: "Posible bypass de AMSI: {cmdline}"
 
   # ============================================================
@@ -549,17 +506,21 @@ rules:
 
   - id: WLF-2002
     name: Script con payload de SQL injection
-    description: Script o interprete ejecutado con patrones de inyeccion SQL en sus argumentos.
+    description: Interprete de scripts ejecutado con un payload de inyeccion SQL en sus argumentos.
     severity: high
     event_type: process_start
     mitre: T1190
     cooldown: 30
     match:
       all:
-        - {field: name, op: in, value: [python, python3, python3.13, ruby, perl, node, php, java, curl, wget, http, httpie, powershell, pwsh]}
+        - {field: name, op: regex, value: '^(python[\d.]*|pythonw|py|ruby|perl|node|php[\d.]*|java|powershell|pwsh)$'}
         - field: cmdline
           op: regex
-          value: '(?i)(union(\s|%20|\+|/\*\*/)+((all|distinct)(\s|%20|\+)+)?select|;\s*(drop|alter|delete|update|insert)\s+(table|from|into)|(\s|%20)(or|and)(\s|%20)+[''"]?\d+[''"]?(\s|%20)*=(\s|%20)*[''"]?\d+|sleep\(\s*\d+\s*\)|benchmark\s*\(|waitfor\s+delay|load_file\s*\(|into\s+(out|dump)file|information_schema|group_concat\s*\(|concat\s*\(.*select|char\s*\(\d+|0x[0-9a-f]{6,}|exec(\s+|%20)+(xp_|sp_)|UNION%20SELECT|%27|%22.*(%3D|=).*%27)'
+          value: '(?i)(union(\s|%20|\+|/\*\*/)+((all|distinct)(\s|%20|\+)+)?select|;\s*(drop|alter|truncate)\s+(table|database)|(\s|%20|'')(or|and)(\s|%20)+[''"]?\d+[''"]?(\s|%20)*=(\s|%20)*[''"]?\d+|\b(sleep|pg_sleep)\(\s*\d+\s*\)|benchmark\s*\(\s*\d|waitfor\s+delay|load_file\s*\(|into\s+(out|dump)file|information_schema|exec(\s+|%20)+(xp_|sp_)\w+)'
+    exclude:
+      - {field: cmdline, op: regex, value: '(?i)(pytest|unittest)'}
+    # El lanzador de venv en Windows crea dos procesos python con la misma linea de comandos.
+    dedupe_by: [cmdline]
     message: "Patron de SQL injection en {name} (PID {pid}): {cmdline}"
 
   - id: WLF-2003
@@ -709,10 +670,10 @@ rules:
     cooldown: 60
     match:
       all:
-        - {field: parent_name, op: in, value: [httpd, apache2, nginx, w3wp, tomcat, java, php-fpm, php-cgi, php, node, iisexpress]}
+        - {field: parent_name, op: regex, value: '^(httpd|apache2?|nginx|lighttpd|caddy|w3wp|iisexpress|tomcat\d*|java|php-fpm[\d.]*|php-cgi|php[\d.]*|uwsgi|gunicorn)$'}
         - field: cmdline
           op: regex
-          value: '(?i)(cmd\.exe|powershell|bash|sh\s+-c|whoami|net\s+user|net\s+localgroup|ipconfig|ifconfig|id\b|uname|cat\s+/etc|type\s+c:\\|systeminfo|wget|curl|certutil)'
+          value: '(?i)(cmd\.exe|powershell|bash|sh\s+-c|whoami|net\s+user|net\s+localgroup|ipconfig|ifconfig|\bid\b|uname|cat\s+/etc|type\s+c:\\|systeminfo|wget|curl|certutil)'
     message: "Posible web shell: proceso hijo de {parent_name} ejecutando '{name}': {cmdline}"
 
   - id: WLF-3006
@@ -861,7 +822,7 @@ rules:
 
   - id: WLF-3014
     name: Proceso oculto detectado indirectamente
-    description: Uso de comandos para ocultar procesos o verificar procesos ocultos.
+    description: Tecnicas conocidas para ocultar procesos (bind mount sobre /proc, libprocesshider, LKM rootkits).
     severity: high
     event_type: process_start
     platforms: [linux]
@@ -871,7 +832,7 @@ rules:
       any:
         - field: cmdline
           op: regex
-          value: '(?i)(unhide|chkrootkit|rkhunter|rootkit|hidden.*proc|/proc/\d+/exe)'
+          value: '(?i)(libprocesshider|processhider|diamorphine|reptile_cmd|insmod\s+\S*(rootkit|hide)\S*\.ko)'
         - field: cmdline
           op: regex
           value: '(?i)mount\s+.*-o\s+.*bind.*/proc'
@@ -910,5 +871,300 @@ rules:
     match:
       all:
         - {field: time, op: out_of_hours, value: "08:00-18:00"}
-        - {field: name, op: in, value: [powershell, pwsh, cmd, wmic, bash, sh, psexec, mstsc]}
-    message: "Actividad inusual fuera de horario ({name} ejecutado por {username} a las {time})"
+        - {field: name, op: in, value: [powershell, pwsh, wmic, psexec, psexesvc, mstsc, schtasks, net, net1]}
+    message: "Actividad inusual fuera de horario: {name} ejecutado por {username} a las {local_time}: {cmdline}"
+
+  # ============================================================
+  # ATAQUES WEB CONTRA ESTE EQUIPO (event_type: web_request)
+  # Fuente: logs de nginx/Apache/IIS y el sensor web de Wolffy.
+  # El campo 'payload' es la URL + cuerpo ya decodificados (URL doble,
+  # \xNN, comentarios /**/ y /*!50000*/) y en minusculas.
+  # ============================================================
+
+  - id: WLF-5001
+    name: Inyeccion SQL basada en UNION
+    description: Peticion web con UNION SELECT, usado para extraer datos de otras tablas.
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: &sqli_union '\bunion(\s+(all|distinct))?\s*\(?\s*select\b'
+    dedupe_by: [client_ip, path]
+    message: "UNION SELECT desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5002
+    name: Inyeccion SQL por tautologia o comentario
+    description: Comilla seguida de OR/AND con una comparacion siempre verdadera, o comilla que corta la consulta con un comentario (admin'--). Tipico de bypass de login.
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: &sqli_bool '([''"`]\s*\)*\s*(or|and|xor|\|\||&&)\s*\(*\s*[''"`]?[\w.-]*[''"`]?\s*(=|<>|!=|<|>|\blike\b|\bis\b|\bin\b|\bbetween\b|\bregexp\b)|\b(or|and)\s+\(?\s*(\d+|true|false|null)\s*(=|<>|!=|<|>|\bis\b|\blike\b)\s*\(?\s*(\d+|true|false|null)\b|[''"`]\s*\)*\s*(or|and)\s+(true|false|\d+)\b|=\s*-?\d+\s*\)*\s+(or|and)\s+(true|false|not\s+\d)\b|[''"`]\s*\)*\s*;?\s*(--|#)(\s|-|&|$))'
+    dedupe_by: [client_ip, path]
+    message: "Tautologia/comentario SQL desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5003
+    name: Inyeccion SQL a ciegas por tiempo
+    description: Funciones de retardo (SLEEP, PG_SLEEP, BENCHMARK, WAITFOR DELAY) usadas para inferir datos por el tiempo de respuesta.
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: &sqli_time '(\b(sleep|pg_sleep)\s*\(\s*\d|\bbenchmark\s*\(\s*\d+\s*,|\bwaitfor\s+(delay|time)\s+[''"]|\bdbms_pipe\.receive_message\s*\(|\bdbms_lock\.sleep\s*\(|\brandomblob\s*\(\s*\d{5,})'
+    dedupe_by: [client_ip, path]
+    message: "SQLi por tiempo desde {client_ip} en {method} {path} (HTTP {status}, {duration_ms} ms): {payload}"
+
+  - id: WLF-5004
+    name: Inyeccion SQL por error o enumeracion del motor
+    description: Funciones que fuerzan errores con datos (EXTRACTVALUE, UPDATEXML) o consultas al catalogo (information_schema, @@version, sqlite_master).
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: &sqli_error '(\b(extractvalue|updatexml)\s*\(|\binformation_schema\b|@@(version|datadir|hostname|basedir|servername)\b|\bsqlite_(master|version)\b|\bpg_(catalog|shadow|user)\b|\bsys\.(objects|tables|databases|columns)\b|\bsysobjects\b|\bmysql\.user\b|\b(database|schema|version|current_user|system_user|session_user)\s*\(\s*\)|\bfloor\s*\(\s*rand\s*\(|\bconvert\s*\(\s*int\s*,|\bgroup_concat\s*\(|\bload_extension\s*\(|\butl_inaddr\b|\border\s+by\s+\d+\s*(--|#|$))'
+    dedupe_by: [client_ip, path]
+    message: "SQLi por error/enumeracion desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5005
+    name: Inyeccion SQL destructiva o con ejecucion de comandos
+    description: Consultas apiladas (DROP, TRUNCATE, INSERT...), xp_cmdshell, escritura o lectura de archivos desde la base de datos.
+    severity: critical
+    event_type: web_request
+    mitre: T1190
+    cooldown: 30
+    match:
+      field: payload
+      op: regex
+      value: &sqli_stacked '(;\s*(drop|truncate|alter|shutdown|declare|create|grant)\b|;\s*(insert\s+into|update\s+\S+\s+set|delete\s+from|exec(ute)?\s+[\w@(])|\bxp_cmdshell\b|\bsp_(oacreate|oamethod|configure|executesql|makewebtask)\b|\binto\s+(out|dump)file\b|\bload_file\s*\(|\bcopy\s+.*\b(from|to)\s+program\b|\blo_(import|export)\s*\(|\bopenrowset\s*\(|\bopendatasource\s*\(|\butl_(http|file)\.|\bdrop\s+(table|database|schema)\b)'
+    dedupe_by: [client_ip, path]
+    message: "SQLi destructiva o con ejecucion desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5006
+    name: Herramienta de inyeccion SQL contra este servidor
+    description: User-Agent de sqlmap, Havij, jSQL u otras herramientas automaticas de SQLi.
+    severity: critical
+    event_type: web_request
+    mitre: T1190
+    cooldown: 300
+    match:
+      field: user_agent
+      op: regex
+      value: '(sqlmap|havij|jsql|bbqsql|nosqlmap|sqlninja|absinthe|sqlsus)'
+    dedupe_by: [client_ip]
+    message: "Herramienta de SQLi desde {client_ip} ({user_agent}) contra {method} {path}"
+
+  - id: WLF-5007
+    name: Escaner de vulnerabilidades web
+    description: User-Agent de un escaner conocido (Nikto, Nuclei, WPScan, Acunetix, gobuster...).
+    severity: medium
+    event_type: web_request
+    mitre: T1595.002
+    cooldown: 600
+    match:
+      field: user_agent
+      op: regex
+      value: '(nikto|acunetix|netsparker|invicti|wpscan|nuclei|zgrab|masscan|nmap scripting engine|dirbuster|gobuster|feroxbuster|\bffuf\b|wfuzz|w3af|openvas|arachni|skipfish|whatweb|commix|hydra|fuzz faster)'
+    dedupe_by: [client_ip]
+    message: "Escaner web desde {client_ip}: {user_agent}"
+
+  - id: WLF-5008
+    name: Campana de inyeccion SQL
+    description: Muchas peticiones con patrones de SQLi desde el mismo cliente en poco tiempo. Indica una herramienta automatica o una explotacion manual sostenida.
+    severity: critical
+    event_type: web_request
+    mitre: T1190
+    cooldown: 300
+    match:
+      any:
+        - {field: payload, op: regex, value: *sqli_union}
+        - {field: payload, op: regex, value: *sqli_bool}
+        - {field: payload, op: regex, value: *sqli_time}
+        - {field: payload, op: regex, value: *sqli_error}
+        - {field: payload, op: regex, value: *sqli_stacked}
+    threshold:
+      count: 8
+      window: 120
+      group_by: [client_ip]
+    message: "{count} peticiones con inyeccion SQL desde {client_ip} en 2 minutos (ultima: {method} {path})"
+
+  - id: WLF-5009
+    name: Errores del servidor provocados por entrada sospechosa
+    description: Respuestas 5xx a peticiones con comillas o sintaxis SQL. Suele indicar que la inyeccion llega a la base de datos y rompe la consulta.
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 300
+    match:
+      all:
+        - {field: status, op: gte, value: 500}
+        - {field: payload, op: regex, value: '([''"`;]|--|\bselect\b|\bunion\b|\bor\s+\d)'}
+    threshold:
+      count: 3
+      window: 120
+      group_by: [client_ip]
+    message: "{count} errores HTTP {status} con entrada sospechosa desde {client_ip} (ultima: {method} {path}): {payload}"
+
+  - id: WLF-5010
+    name: Recorrido de directorios o inclusion de archivos
+    description: Intento de leer archivos fuera de la raiz web (../../etc/passwd, win.ini) o de usar envoltorios php://, file://.
+    severity: high
+    event_type: web_request
+    mitre: T1083
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: '((\.\.[/\\]){2,}|/etc/(passwd|shadow|group|hosts|issue)\b|\b(win|system|boot)\.ini\b|php://(filter|input|expect|data)|\b(expect|phar|gopher|dict)://|file:/{2,3}\w|/proc/self/(environ|cmdline|fd)|c:[/\\]windows[/\\])'
+    dedupe_by: [client_ip, path]
+    message: "Recorrido de directorios/LFI desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5011
+    name: Cross-site scripting (XSS)
+    description: "Etiquetas script, manejadores de eventos o URLs javascript: en la peticion."
+    severity: medium
+    event_type: web_request
+    mitre: T1189
+    cooldown: 120
+    match:
+      field: payload
+      op: regex
+      value: '(<\s*/?\s*script\b|\b(java|vb)script\s*:|<[^>]*\bon(error|load|mouseover|focus|blur|click|toggle|animationstart|pointerover|begin)\s*=|<\s*(iframe|svg|object|embed)\b|\bdocument\.(cookie|domain)\b|\b(alert|prompt|confirm)\s*\(\s*[\w''"`]|\bstring\.fromcharcode\s*\()'
+    dedupe_by: [client_ip, path]
+    message: "Posible XSS desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5012
+    name: Inyeccion de comandos o JNDI
+    description: Separadores de shell seguidos de comandos del sistema, o expresiones ${jndi:...} (Log4Shell).
+    severity: critical
+    event_type: web_request
+    mitre: T1059
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: '((;|\|\|?|&&|\$\(|`)\s*(cat|id|whoami|uname|ls|wget|curl|nc|ncat|netcat|bash|sh|zsh|powershell|pwsh|cmd|ping|nslookup|ifconfig|ipconfig|systeminfo|python\d?|perl|certutil|bitsadmin|rm|chmod)\b|\$\{ifs\}|/bin/(ba)?sh\b|\bcmd(\.exe)?\s+/c\b|\$\{(jndi|env|sys|lower|upper|::-j)[:$])'
+    dedupe_by: [client_ip, path]
+    message: "Inyeccion de comandos desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5013
+    name: Inyeccion NoSQL
+    description: Operadores de MongoDB ($ne, $gt, $regex, $where) en parametros o JSON, usados para saltarse un login.
+    severity: high
+    event_type: web_request
+    mitre: T1190
+    cooldown: 60
+    match:
+      field: payload
+      op: regex
+      value: '(\[|")\$(ne|eq|gt|gte|lt|lte|regex|where|nin|in|exists|expr|or|and|not|function)(\]|")'
+    dedupe_by: [client_ip, path]
+    message: "Inyeccion NoSQL desde {client_ip} en {method} {path} (HTTP {status}): {payload}"
+
+  - id: WLF-5014
+    name: Fuerza bruta contra un login web
+    description: Muchos POST a una ruta de inicio de sesion desde el mismo cliente.
+    severity: high
+    event_type: web_request
+    mitre: T1110
+    cooldown: 300
+    match:
+      all:
+        - {field: method, op: eq, value: POST}
+        - {field: path, op: regex, value: '(login|log-in|signin|sign-in|logon|auth|session|wp-login\.php|xmlrpc\.php|j_security_check|/token\b)'}
+    threshold:
+      count: 15
+      window: 60
+      group_by: [client_ip]
+    message: "{count} intentos de login en 60 s desde {client_ip} contra {path}"
+
+  - id: WLF-5015
+    name: Enumeracion de rutas web
+    description: Muchas respuestas 403/404 a rutas distintas desde el mismo cliente (gobuster, dirb, escaneres).
+    severity: medium
+    event_type: web_request
+    mitre: T1595.003
+    cooldown: 600
+    match:
+      {field: status, op: in, value: [403, 404]}
+    threshold:
+      count: 25
+      window: 60
+      group_by: [client_ip]
+      distinct: path
+    message: "{count} rutas inexistentes o prohibidas en 60 s desde {client_ip} (ultima: {path})"
+
+  - id: WLF-5016
+    name: Acceso a posible web shell
+    description: Peticion a un script con nombre de web shell conocida o a un script ejecutable dentro de una carpeta de subidas.
+    severity: critical
+    event_type: web_request
+    mitre: T1505.003
+    cooldown: 120
+    match:
+      field: path
+      op: regex
+      value: '(/(c99|r57|wso|b374k|alfa|webshell|backdoor|shell|cmd)\w*\.(php\d?|phtml|aspx?|ashx|jspx?|cfm)$|/(uploads?|files|images|media|tmp|temp)/[^?]*\.(php\d?|phtml|phar|aspx?|ashx|jspx?)$)'
+    exclude:
+      - {field: status, op: in, value: [404]}
+    dedupe_by: [client_ip, path]
+    message: "Acceso a posible web shell desde {client_ip}: {method} {path} (HTTP {status})"
+
+  - id: WLF-5017
+    name: Busqueda de archivos sensibles expuestos
+    description: Peticiones a .env, .git, copias de seguridad o paneles de administracion.
+    severity: medium
+    event_type: web_request
+    mitre: T1595.003
+    cooldown: 600
+    match:
+      field: path
+      op: regex
+      value: '(/\.(env|git/|svn/|hg/|htpasswd|aws/|ssh/|ds_store|bash_history)|/(web\.config|phpinfo\.php|server-status|actuator\b|phpmyadmin\b|adminer\.php)|\.(bak|old|sql|swp|orig|save)$|/(backup|dump|database|db)\.(sql|zip|tar|gz|tgz|7z)$)'
+    dedupe_by: [client_ip]
+    message: "Busqueda de archivos sensibles desde {client_ip}: {method} {path} (HTTP {status})"
+
+  # ============================================================
+  # POST-EXPLOTACION DE UNA INYECCION SQL EN ESTE EQUIPO
+  # ============================================================
+
+  - id: WLF-5101
+    name: Motor de base de datos lanzando una shell
+    description: El proceso de MySQL, PostgreSQL, SQL Server, MongoDB u Oracle creo una shell o herramienta de red. Es el resultado tipico de xp_cmdshell, COPY ... PROGRAM o una UDF maliciosa.
+    severity: critical
+    event_type: process_start
+    mitre: T1190
+    cooldown: 60
+    match:
+      all:
+        - {field: parent_name, op: regex, value: '^(mysqld|mariadbd|mysqld-nt|postgres|postmaster|sqlservr|oracle|tnslsnr|mongod|redis-server)$'}
+        - {field: name, op: in, value: [sh, bash, dash, zsh, cmd, powershell, pwsh, whoami, hostname, nc, ncat, netcat, socat, curl, wget, python, python3, perl, ruby, certutil, bitsadmin, net, net1, systeminfo, ipconfig, ifconfig, id, uname]}
+    exclude:
+      - {field: cmdline, op: regex, value: '(?i)(archive_command|restore_command|pg_archivecleanup|wal-g|pgbackrest)'}
+    message: "{parent_name} ejecuto '{name}' (PID {pid}, usuario {username}): {cmdline}"
+
+  - id: WLF-5102
+    name: Script nuevo en la raiz web
+    description: Se creo un archivo ejecutable por el servidor web (.php, .aspx, .jsp...) dentro de la raiz web. Puede ser una web shell subida tras una inyeccion o una subida de archivos.
+    severity: high
+    event_type: file_event
+    mitre: T1505.003
+    cooldown: 60
+    match:
+      all:
+        - {field: action, op: in, value: [created, moved]}
+        - {field: extension, op: in, value: [.php, .php3, .php4, .php5, .php7, .phtml, .phar, .jsp, .jspx, .asp, .aspx, .ashx, .asmx, .cfm, .cgi]}
+        - {field: path, op: regex, value: '^(/var/www|/srv/www|/usr/share/nginx/html|/opt/lampp/htdocs|/library/webserver/documents|/usr/local/var/www|/opt/homebrew/var/www|/applications/(xampp|mamp)/htdocs|c:/inetpub/wwwroot|c:/xampp/htdocs|c:/wamp64/www|c:/laragon/www)/'}
+    dedupe_by: [path]
+    message: "Script nuevo en la raiz web: {path}"

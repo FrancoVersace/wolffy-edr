@@ -1,5 +1,7 @@
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent.rules_engine import RulesEngine, load_rules
 
@@ -67,7 +69,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_sql_injection_in_curl(self):
         ev = proc("curl", "curl http://x/?id=1 UNION SELECT 1,2")
-        self.assertIn("WLF-1014", ids(make_engine().evaluate(ev)))
+        self.assertIn("WLF-2003", ids(make_engine().evaluate(ev)))
 
     def test_authorized_keys_change(self):
         ev = fileev("/home/u/.ssh/authorized_keys")
@@ -145,8 +147,69 @@ class FalsePositiveTests(unittest.TestCase):
 
     def test_windows_rules_skipped_on_linux(self):
         ev = proc("powershell", "powershell -enc " + "A" * 60)
-        self.assertEqual(make_engine("linux").evaluate(ev), [])
+        # Hora laboral fija: WLF-4001 (fuera de horario) aplica en todas las plataformas
+        noon = time.struct_time((2026, 12, 10, 12, 0, 0, 3, 344, 0))
+        with mock.patch("agent.rules_engine.time.localtime", return_value=noon):
+            self.assertEqual(make_engine("linux").evaluate(ev), [])
         self.assertIn("WLF-1101", ids(make_engine("windows").evaluate(ev)))
+
+
+class RuleRegressionTests(unittest.TestCase):
+    """Fallos encontrados en la auditoria de reglas de la version 3.1."""
+
+    def test_sqlmap_alerts_once_not_three_times(self):
+        found = ids(make_engine().evaluate(proc("sqlmap", "sqlmap -u http://x/?id=1 --batch")))
+        self.assertIn("WLF-2001", found)
+        self.assertNotIn("WLF-1001", found)
+
+    def test_curl_sqli_single_rule(self):
+        found = ids(make_engine().evaluate(proc("curl", "curl 'http://x/?id=1%27%20or%201=1--'")))
+        self.assertIn("WLF-2003", found)
+        self.assertNotIn("WLF-2002", found)
+
+    def test_script_sqli_any_python_version(self):
+        ev = proc("python3.12", "python3.12 -c \"print('1 UNION SELECT 1,2')\"")
+        self.assertIn("WLF-2002", ids(make_engine().evaluate(ev)))
+
+    def test_url_encoded_text_is_not_sqli(self):
+        ev = proc("python3", "python3 upload.py --name=it%27s --hash=0xdeadbeefcafe")
+        self.assertNotIn("WLF-2002", ids(make_engine().evaluate(ev)))
+
+    def test_execution_policy_bypass_is_not_amsi(self):
+        ev = proc("powershell", "powershell -ExecutionPolicy Bypass -File install.ps1")
+        self.assertNotIn("WLF-1108", ids(make_engine("windows").evaluate(ev)))
+        ev = proc("powershell", "powershell [Ref].Assembly.GetType('System.Management.Automation.AmsiUtils')")
+        self.assertIn("WLF-1108", ids(make_engine("windows").evaluate(ev)))
+
+    def test_webshell_rule_ignores_pid_word(self):
+        ev = proc("ps", "ps -o pid,cmd", parent_name="php-fpm8.2")
+        self.assertNotIn("WLF-3005", ids(make_engine().evaluate(ev)))
+        ev = proc("id", "id", parent_name="php-fpm8.2")
+        self.assertIn("WLF-3005", ids(make_engine().evaluate(ev)))
+
+    def test_webshell_rule_windows_iis(self):
+        ev = proc("cmd", "cmd.exe /c whoami", parent_name="w3wp")
+        self.assertIn("WLF-3005", ids(make_engine("windows").evaluate(ev)))
+
+    def test_npm_scripts_not_webshell(self):
+        ev = proc("sh", "sh -c vite build", parent_name="node")
+        self.assertNotIn("WLF-3005", ids(make_engine().evaluate(ev)))
+
+    def test_rootkit_scanners_not_flagged(self):
+        self.assertNotIn("WLF-3014", ids(make_engine().evaluate(proc("rkhunter", "rkhunter --check"))))
+
+    def test_out_of_hours_message_has_time(self):
+        night = time.struct_time((2026, 12, 10, 3, 15, 0, 3, 344, 0))
+        with mock.patch("agent.rules_engine.time.localtime", return_value=night):
+            alerts = make_engine().evaluate(proc("pwsh", "pwsh -c Get-Process"))
+        alert = [a for a in alerts if a["rule_id"] == "WLF-4001"][0]
+        self.assertNotIn("?", alert["message"])
+
+    def test_out_of_hours_quiet_for_shells(self):
+        night = time.struct_time((2026, 12, 10, 3, 15, 0, 3, 344, 0))
+        with mock.patch("agent.rules_engine.time.localtime", return_value=night):
+            alerts = make_engine().evaluate(proc("bash", "bash"))
+        self.assertNotIn("WLF-4001", ids(alerts))
 
 
 class SuppressionTests(unittest.TestCase):

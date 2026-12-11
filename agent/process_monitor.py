@@ -103,6 +103,9 @@ class ProcessMonitor(BaseMonitor):
 
         if name.lower().endswith(".exe"):
             name = name[:-4]
+        # Igual que 'name': las reglas comparan 'w3wp', no 'w3wp.exe'.
+        if parent_name.lower().endswith(".exe"):
+            parent_name = parent_name[:-4]
         if name.lower() in PACKAGE_MANAGERS or parent_name.lower() in PACKAGE_MANAGERS:
             self.ctx.mark_package_activity()
 

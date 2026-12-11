@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
@@ -71,7 +72,6 @@ def _compile_leaf(node):
         except Exception:
             raise RuleError("'out_of_hours' debe tener formato 'HH:MM-HH:MM'")
         def check_time(ev):
-            import time
             h = time.localtime().tm_hour
             if start_h <= end_h:
                 return not (start_h <= h < end_h)
@@ -269,6 +269,12 @@ class _Allowlist:
             self._norm(x) for x in (cfg.get("paths") or [])
         )
         self.patterns = [re.compile(str(p), re.IGNORECASE) for p in (cfg.get("command_patterns") or [])]
+        self.networks = []
+        for value in cfg.get("client_ips") or []:
+            try:
+                self.networks.append(ipaddress.ip_network(str(value), strict=False))
+            except ValueError:
+                log.error("allowlist.client_ips: valor invalido %r", value)
 
     @staticmethod
     def _norm(path):
@@ -289,6 +295,13 @@ class _Allowlist:
         cmdline = event.get("cmdline")
         if cmdline and any(p.search(cmdline) for p in self.patterns):
             return True
+        client = event.get("client_ip")
+        if client and self.networks:
+            try:
+                address = ipaddress.ip_address(str(client))
+            except ValueError:
+                return False
+            return any(address in network for network in self.networks)
         return False
 
 
@@ -420,6 +433,7 @@ class RulesEngine:
     def _build_alert(rule, event, count):
         context = _SafeDict({k: _shorten(v) for k, v in event.items() if not isinstance(v, (dict, list))})
         context["count"] = count
+        context.setdefault("local_time", time.strftime("%H:%M"))
         try:
             message = rule.message.format_map(context)
         except (ValueError, IndexError, KeyError, AttributeError):

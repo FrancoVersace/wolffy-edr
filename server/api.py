@@ -408,6 +408,54 @@ def alerts_timeline(
     return sorted(buckets.values(), key=lambda x: x["timestamp"])
 
 
+@read_router.get("/alerts/attackers")
+def alerts_attackers(
+    hours: int = Query(24, ge=1, le=720),
+    limit: int = Query(10, ge=1, le=100),
+    session=Depends(get_session),
+):
+    """Origenes de ataques web: alertas de peticiones HTTP agrupadas por IP del cliente."""
+    cutoff = utcnow() - timedelta(hours=hours)
+    rows = session.execute(
+        select(Alert.rule_id, Alert.rule_name, Alert.severity, Alert.timestamp, Alert.agent_id, Alert.event_data)
+        .where(Alert.timestamp >= cutoff, Alert.event_data.contains('"web_request"'))
+        .order_by(Alert.timestamp.desc())
+        .limit(5000)
+    ).all()
+    rank = {name: index for index, name in enumerate(SEVERITIES)}
+    groups = {}
+    for rule_id, rule_name, severity, timestamp, agent_id, raw in rows:
+        try:
+            event = json.loads(raw or "{}")
+        except ValueError:
+            continue
+        ip = event.get("client_ip")
+        if event.get("type") != "web_request" or not ip:
+            continue
+        group = groups.get(ip)
+        if group is None:
+            group = groups[ip] = {
+                "client_ip": ip, "alerts": 0, "worst": severity, "last_seen": iso(timestamp),
+                "user_agent": event.get("user_agent") or "", "agents": set(), "rules": {}, "paths": {},
+            }
+        group["alerts"] += 1
+        if rank.get(severity, 0) > rank.get(group["worst"], 0):
+            group["worst"] = severity
+        group["agents"].add(agent_id)
+        rule = group["rules"].setdefault(rule_id, {"rule_id": rule_id, "rule_name": rule_name, "count": 0})
+        rule["count"] += 1
+        path = event.get("path") or "/"
+        group["paths"][path] = group["paths"].get(path, 0) + 1
+    result = []
+    for group in groups.values():
+        group["agents"] = sorted(group["agents"])
+        group["rules"] = sorted(group["rules"].values(), key=lambda r: -r["count"])
+        group["paths"] = [p for p, _ in sorted(group["paths"].items(), key=lambda item: -item[1])[:3]]
+        result.append(group)
+    result.sort(key=lambda g: (-rank.get(g["worst"], 0), -g["alerts"]))
+    return result[:limit]
+
+
 @read_router.get("/agents/{agent_id}/metrics")
 def agent_metrics(agent_id: str, limit: int = Query(60, ge=1, le=1000), session=Depends(get_session)):
     rows = session.scalars(

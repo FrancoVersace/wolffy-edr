@@ -248,6 +248,21 @@ def cmd_server(_args):
     sys.exit(subprocess.call([sys.executable, "-m", "server"], cwd=str(ROOT)))
 
 
+def cmd_sensor(args):
+    require_environment()
+    from agent.web_sensor import serve
+    from common.logs import setup_logging
+    setup_logging("sensor.log")
+    print("Sensor web: http://%s -> %s" % (args.listen, args.upstream))
+    print("Apunta a los clientes (o al atacante del laboratorio) al puerto del sensor. Ctrl+C para detener")
+    try:
+        serve(args.listen, args.upstream)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    except OSError as exc:
+        sys.exit("No se pudo abrir %s: %s" % (args.listen, exc))
+
+
 def cmd_test(_args):
     require_environment()
     sys.exit(subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"], cwd=str(ROOT)))
@@ -279,6 +294,10 @@ def build_parser():
     check = sub.add_parser("check-rules", help="valida el archivo de reglas")
     check.add_argument("--file", help="ruta alternativa de reglas")
     check.set_defaults(func=cmd_check_rules)
+    sensor = sub.add_parser("sensor", help="proxy que registra peticiones web (incluido el cuerpo) para detectar inyecciones")
+    sensor.add_argument("--listen", default="0.0.0.0:8080", help="direccion:puerto donde escucha (por defecto 0.0.0.0:8080)")
+    sensor.add_argument("--upstream", required=True, help="URL de la aplicacion protegida, ej. http://127.0.0.1:5000")
+    sensor.set_defaults(func=cmd_sensor)
     sub.add_parser("test", help="ejecuta la suite de pruebas").set_defaults(func=cmd_test)
     simulate = sub.add_parser("simulate", help="ejecuta la simulacion de ataque (inocua)")
     simulate.add_argument("rest", nargs=argparse.REMAINDER)

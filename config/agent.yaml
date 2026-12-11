@@ -14,7 +14,7 @@ buffer:
   max_events: 50000
 
 telemetry:
-  forward: [process_start, network_connect, file_event, listening_port]
+  forward: [process_start, network_connect, file_event, listening_port, web_request]
   max_per_minute: 300
 
 allowlist:
@@ -22,6 +22,8 @@ allowlist:
   process_names: []
   paths: []
   command_patterns: []
+  # IPs de clientes web de confianza (escaneres autorizados, monitorizacion)
+  client_ips: []
 
 monitors:
   processes:
@@ -44,3 +46,12 @@ monitors:
   listening_ports:
     enabled: true
     scan_interval: 10
+  # Logs de servidores web (nginx, Apache, IIS, XAMPP) y del sensor de Wolffy.
+  # Sin esto una inyeccion SQL contra este equipo no deja rastro en procesos ni archivos.
+  web_logs:
+    enabled: true
+    paths: auto            # o una lista de rutas/globs
+    extra_paths: []        # ej. /srv/miapp/logs/access.log
+    scan_interval: 1
+    rediscover_interval: 10
+    forward_all: false     # true envia al servidor todas las peticiones, no solo las sospechosas

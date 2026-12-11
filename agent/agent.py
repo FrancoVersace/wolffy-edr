@@ -27,6 +27,7 @@ from .network_monitor import NetworkMonitor
 from .process_monitor import ProcessMonitor
 from .rules_engine import RulesEngine
 from .system_monitor import SystemMonitor
+from .web_log_monitor import WebLogMonitor
 
 log = logging.getLogger("wolffy.agent")
 
@@ -156,6 +157,8 @@ class Agent:
                     self.dropped = 0
                 window_start, sent, skipped = now, 0, 0
             etype = event.get("type")
+            # Peticiones web normales: se evaluan (umbrales de fuerza bruta, 404...) pero no se reenvian.
+            local_only = event.pop("_local_only", False)
             try:
                 if etype == "system_metrics":
                     self.buffer.save(event)
@@ -168,7 +171,7 @@ class Agent:
                         "timestamp": event["timestamp"],
                         "alert": alert,
                     })
-                if etype in self.forward and not event.get("preexisting"):
+                if etype in self.forward and not local_only and not event.get("preexisting"):
                     if sent < self.max_per_minute:
                         self.buffer.save(event)
                         sent += 1
@@ -226,6 +229,7 @@ class Agent:
             ("files", FileMonitor),
             ("system", SystemMonitor),
             ("listening_ports", ListeningPortMonitor),
+            ("web_logs", WebLogMonitor),
         )
         for key, cls in factories:
             section = cfg.get(key) or {}
