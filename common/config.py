@@ -125,8 +125,18 @@ def load_agent_config(path=None):
     return cfg
 
 
+def local_override_path(path):
+    """config/server.yaml -> config/server.local.yaml (ignorado por git)."""
+    path = Path(path)
+    return path.with_name(path.stem + ".local" + path.suffix)
+
+
 def load_server_config(path=None):
-    cfg = deep_merge(SERVER_DEFAULTS, load_yaml(path or CONFIG_DIR / "server.yaml"))
+    path = Path(path or CONFIG_DIR / "server.yaml")
+    cfg = deep_merge(SERVER_DEFAULTS, load_yaml(path))
+    cfg = deep_merge(cfg, load_yaml(local_override_path(path)))
+    if os.environ.get("WOLFFY_NTFY_TOPIC"):
+        cfg["notifications"]["ntfy_topic"] = os.environ["WOLFFY_NTFY_TOPIC"].strip()
     if os.environ.get("WOLFFY_HOST"):
         cfg["server"]["host"] = os.environ["WOLFFY_HOST"]
     if os.environ.get("WOLFFY_PORT"):

@@ -589,6 +589,13 @@ def create_app(cfg: Optional[dict] = None, db_path: Optional[Path] = None) -> Fa
                     log.exception("fallo la limpieza de retencion")
                 await asyncio.sleep(PURGE_INTERVAL)
 
+        notif = cfg.get("notifications", {})
+        if notif.get("ntfy_topic"):
+            # El topic funciona como contraseña: no se escribe completo en el log
+            log.info("notificaciones ntfy activas (topic %s..., severidad minima %s)",
+                     notif["ntfy_topic"][:4], notif.get("min_severity", "high"))
+        else:
+            log.info("notificaciones ntfy desactivadas (sin ntfy_topic)")
         task = asyncio.create_task(purge_loop())
         try:
             yield

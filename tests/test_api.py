@@ -143,3 +143,32 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NtfyConfigTests(unittest.TestCase):
+    """El topic de ntfy no debe vivir en config/server.yaml (se sube a git)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        (self.dir / "server.yaml").write_text('notifications:\n  ntfy_topic: ""\n', encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_repo_config_has_no_topic(self):
+        from common.config import CONFIG_DIR, load_yaml
+        self.assertEqual(load_yaml(CONFIG_DIR / "server.yaml")["notifications"]["ntfy_topic"], "")
+
+    def test_local_file_overrides(self):
+        (self.dir / "server.local.yaml").write_text('notifications:\n  ntfy_topic: "privado-123"\n', encoding="utf-8")
+        cfg = load_server_config(self.dir / "server.yaml")
+        self.assertEqual(cfg["notifications"]["ntfy_topic"], "privado-123")
+        self.assertEqual(cfg["notifications"]["min_severity"], "high")
+
+    def test_env_var_wins(self):
+        (self.dir / "server.local.yaml").write_text('notifications:\n  ntfy_topic: "archivo"\n', encoding="utf-8")
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"WOLFFY_NTFY_TOPIC": " variable-456 "}):
+            cfg = load_server_config(self.dir / "server.yaml")
+        self.assertEqual(cfg["notifications"]["ntfy_topic"], "variable-456")

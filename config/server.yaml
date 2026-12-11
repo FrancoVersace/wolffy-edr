@@ -18,5 +18,8 @@ retention:
   max_events: 200000
 
 notifications:
-  ntfy_topic: "wlf-dev"
+  # Notificaciones push con ntfy.sh. Cualquiera que conozca el topic puede leer
+  # las alertas, asi que no lo escribas aqui: usa config/server.local.yaml
+  # (ignorado por git) o la variable WOLFFY_NTFY_TOPIC. Ver README.
+  ntfy_topic: ""
   min_severity: "high"

@@ -152,9 +152,41 @@ Los endpoints de agentes (`POST /agents/register`, `POST /events`) requieren fir
 | GET | `/events` | Filtros: `event_type`, `agent_id`, paginacion |
 | GET | `/rules` | Reglas cargadas y errores |
 
+## Notificaciones push (ntfy)
+
+El servidor puede enviar las alertas a tu celular con [ntfy](https://ntfy.sh). En ntfy.sh no hay contraseñas: cualquiera que conozca el nombre del topic puede suscribirse y leer tus alertas. Por eso el topic no se escribe en `config/server.yaml`, que se sube al repositorio.
+
+1. Genera un nombre dificil de adivinar:
+
+   ```bash
+   python -c "import secrets; print('wolffy-' + secrets.token_urlsafe(16))"
+   ```
+
+2. Guardalo en uno de estos dos lugares, que no se suben a git:
+
+   - `config/server.local.yaml` (esta en `.gitignore`). Sus valores reemplazan a los de `server.yaml`:
+
+     ```yaml
+     notifications:
+       ntfy_topic: "wolffy-el-nombre-que-generaste"
+       min_severity: "high"   # low, medium, high o critical
+     ```
+
+   - O la variable de entorno `WOLFFY_NTFY_TOPIC`, que tiene prioridad sobre el archivo:
+
+     ```bash
+     export WOLFFY_NTFY_TOPIC="wolffy-el-nombre-que-generaste"   # Linux / macOS
+     setx WOLFFY_NTFY_TOPIC "wolffy-el-nombre-que-generaste"     # Windows (abre una terminal nueva despues)
+     ```
+
+3. En la app de ntfy (Android, iOS o web) suscribete a ese mismo nombre.
+4. Reinicia con `python wolffy.py start`. En el log aparece `notificaciones ntfy activas (topic wolf..., severidad minima high)`; el topic no se muestra completo.
+
+Solo se envian las alertas con severidad igual o mayor a `min_severity`. Si un topic llego a publicarse (en el repositorio, una captura o un chat), deja de usarlo y genera otro: el historial de git lo conserva aunque lo borres del archivo.
+
 ## Datos y configuracion
 
-Todo lo generado vive en `data/` (base de datos, logs, clave, identidad del agente). Variables de entorno: `WOLFFY_DATA_DIR`, `WOLFFY_CONFIG_DIR`, `WOLFFY_SECRET`, `WOLFFY_SERVER_URL`, `WOLFFY_HOST`, `WOLFFY_PORT`, `WOLFFY_DASHBOARD_TOKEN`. La retencion de eventos, metricas y alertas se configura en `config/server.yaml`.
+Todo lo generado vive en `data/` (base de datos, logs, clave, identidad del agente). Variables de entorno: `WOLFFY_DATA_DIR`, `WOLFFY_CONFIG_DIR`, `WOLFFY_SECRET`, `WOLFFY_SERVER_URL`, `WOLFFY_HOST`, `WOLFFY_PORT`, `WOLFFY_DASHBOARD_TOKEN`, `WOLFFY_NTFY_TOPIC`. Los valores de `config/server.local.yaml`, si existe, reemplazan a los de `config/server.yaml` y ese archivo no se sube a git. La retencion de eventos, metricas y alertas se configura en `config/server.yaml`.
 
 ## Limitaciones conocidas
 
